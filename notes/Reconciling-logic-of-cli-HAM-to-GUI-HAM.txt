@@ -1,0 +1,37 @@
+Check the logic of the original prototype python CLI file that matched mp3 files to those listed in a csv file.
+
+
+I found that the matching prototype pulls file names from the CSV's sound-file URL columns (7–16) rather than Accession Number, matching HAM's original Step 1. Next I'll check how the tagging prototype links each MP3 to its CSV row.
+
+  Searched for 1 pattern, read 1 file, ran 1 shell command
+
+The two prototypes confirm: audio-tags-12d.py builds filenames as an + ".mp3", while match-audio-files.py matches exact filenames from the CSV's sound-file URL columns. I'll now check if the new CSV's Sound Recording column serves as the equivalent of those URL columns.
+
+  Ran 1 shell command
+
+I checked both prototypes against your batch. The "0 matches" was a bug, but the right count for this batch is 1, not 29 or 30, under both prototypes' rules.
+
+What the prototypes do:
+- audio-tags-12d.py, the tagging prototype, matches the way you described. Lines 72–73: filename = an + ".mp3", an exact name.
+- match-audio-files.py, the matching prototype, takes the full URLs from the CSV's sound-file columns, keeps only the file name after the last /, and compares exactly. In your new CSV export, the Sound Recording column holds these URLs, separated by ; .
+
+Why HAM said 0: Step 1 looked for columns named Sound_File_N, as in the old export format. Your CSV has none, so HAM fell back to guessing columns by position and compared the wrong columns. That's a real bug.
+
+What the batch actually holds: I checked Fourth-test-series (291 MP3s) against LIST_HAM-30.csv with both rules.
+
+┌──────────────────┬─────────────────────────────┬────────────────────────────────┐
+│ Accession Number │    Sound Recording lists    │          In the batch          │
+├──────────────────┼─────────────────────────────┼────────────────────────────────┤
+│ SR59-65          │ SR59-65.mp3                 │ SR59-65.mp3 ✓ (the only match) │
+├──────────────────┼─────────────────────────────┼────────────────────────────────┤
+│ SR2000-16        │ 33-HST-SR2000-16.mp3        │ not present                    │
+├──────────────────┼─────────────────────────────┼────────────
+│ SR71-197         │ SR71-197-1.mp3 … (10 files) │ none present                   │                                                                ├──────────────────┼─────────────────────────────┼────────────
+│ SR66-14          │ (blank)                     │ 33-HST-SR66-14.mp3             │                                                                ├──────────────────┼─────────────────────────────┼────────────
+│ SR61-5           │ (blank)                     │ 33-HST-SR61-5_01/_02/_03.mp3   │                                                                └──────────────────┴─────────────────────────────┴────────────
+                                                                                                                                                   - 16 rows list files in Sound Recording, and only SR59-65.mp3
+- 13 rows have a blank Sound Recording. Some of their recordings are in the batch under a 33-HST- name, but the CSV doesn't name those files, and t  aren't <Accession Number>.mp3 either.
+- Most of the 291 MP3s belong to recordings that aren't in this CSV at all.                                                                        
+So it looks like these MP3s came from a different selection than these 30 rows. Can you check whether this batch got the right MP3 folder?         
+For the code fix, I recommend doing what both prototypes do: a row's expected files are the ones named in Sound Recording (or the old Sound_File_N columns), plus <Accession Number>.mp3. Files are never renamed1 match and lists the rest as unmatched, instead of 0.
+                                                                                                                                                         My current edit to steps/step1_csv_prep.py only does the <Acceuncommitted, and I'll extend it once you confirm. One morething to settle later: Step 3 only tags files named exactly <Accession Number>.mp3, so files like SR59-56-1.mp3 would match in Step 1 but get skipped in Step 3, just as in the prototype.

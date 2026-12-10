@@ -1,0 +1,31 @@
+project:
+  name: 2nd-test-series
+  created: ''
+  data_directory: ''
+steps_completed:
+  step1: false
+  step2: false
+  step3: false
+  step4: false
+  step5: false
+step_configurations:
+  step2:
+    strict_date_validation: true
+  step3:
+    id3v2_version: 3
+  step4:
+    thumbnail_font_size: 24
+    thumbnail_font_color: yellow
+    thumbnail_base_image: assets/HST-thumbnail-c.png
+  step5:
+    spot_check_count: 3
+validation:
+  strict_mode: true
+  auto_backup: true
+logging:
+  level: INFO
+  console_output: true
+_metadata:
+  ham_version: 0.1.0
+  created: '2026-06-29T20:19:53.333428'
+  last_modified: '2026-06-29T20:19:53.333428'

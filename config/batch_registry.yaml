@@ -1,0 +1,54 @@
+batches:
+  4cbeee23:
+    name: Second-test-series
+    data_directory: C:\Data\HSTL_Audio_Batches\Second-test-series
+    config_path: C:\Data\HSTL_Audio_Batches\Second-test-series\config\project_config.yaml
+    status: active
+    created: '2026-06-29T20:30:46.449791'
+    last_accessed: '2026-10-14T21:42:55.822077'
+    steps_completed:
+      step1: false
+      step2: false
+      step3: false
+      step4: false
+      step5: false
+  ee81c6fc:
+    name: First-test-series
+    data_directory: C:\Data\HSTL_Audio_Batches\First-test-series
+    config_path: C:\Data\HSTL_Audio_Batches\First-test-series\config\project_config.yaml
+    status: active
+    created: '2026-06-29T20:31:33.091808'
+    last_accessed: '2026-10-14T21:43:09.771227'
+    steps_completed:
+      step1: true
+      step2: true
+      step3: true
+      step4: true
+      step5: false
+  b50a07d0:
+    name: Third-test-series
+    data_directory: C:\Data\HSTL_Audio_Batches\Third-test-series
+    config_path: C:\Data\HSTL_Audio_Batches\Third-test-series\config\project_config.yaml
+    status: active
+    created: '2026-06-29T20:39:15.555713'
+    last_accessed: '2026-10-14T21:42:26.745858'
+    steps_completed:
+      step1: true
+      step2: true
+      step3: true
+      step4: true
+      step5: false
+  ccff65f4:
+    name: Fourth-test-series
+    data_directory: C:\Data\HSTL_Audio_Batches\Fourth-test-series
+    config_path: C:\Data\HSTL_Audio_Batches\Fourth-test-series\config\project_config.yaml
+    status: active
+    created: '2026-09-21T23:51:16.289950'
+    last_accessed: '2026-10-14T21:42:42.540407'
+    steps_completed:
+      step1: true
+      step2: false
+      step3: false
+      step4: false
+      step5: false
+_updated: '2026-10-14T21:45:43.154137'
