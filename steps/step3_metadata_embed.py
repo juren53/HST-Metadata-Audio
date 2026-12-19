@@ -14,6 +14,11 @@ Validation (per the Development Plan's Step 3 row):
     read with exiftool (or ffprobe if exiftool isn't installed) and its
     title/album compared with the CSV
 
+Each working copy starts from an empty tag: every ID3v1/ID3v2 tag the
+source MP3 carried (Adobe XMP, ATW-prototype TXXX frames, ffmpeg's TSSE)
+is removed so the output holds only HAM's frames (issue #8). The removed
+tags are listed in the report.
+
 Writes reports/step3_tag_report.txt.
 
 Tag mappings are drawn from the ATW prototype (audio-tags-12d.py) and the
@@ -25,6 +30,7 @@ import random
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -72,6 +78,25 @@ def _enc(*values: str) -> int:
 def _text(frame, value: str, **kw):
     """Text frame `frame` holding `value`, in Latin-1 when it fits (see _enc)."""
     return frame(encoding=_enc(value), text=value, **kw)
+
+
+def _frame_label(key: str, frame) -> str:
+    """Short report label for a removed frame.
+
+    Mutagen's key for some frames embeds their payload: a PRIV frame's key
+    holds its whole XMP packet, several KB. Use the frame ID plus its
+    owner or description instead, e.g. "PRIV:XMP", "TXXX:Location",
+    "COMM:XXX", "APIC:Album cover".
+    """
+    fid = key[:4]
+    if fid in ("PRIV", "UFID"):
+        extra = getattr(frame, "owner", "")
+    elif fid == "COMM":
+        # lang can be three NUL bytes when the writer left it blank
+        extra = " ".join(x for x in (frame.desc.strip(" \x00"), frame.lang.strip(" \x00")) if x)
+    else:
+        extra = key[5:].strip(" \x00")
+    return f"{fid}:{extra[:40]}" if extra else fid
 
 
 def _check_mutagen() -> bool:
@@ -135,13 +160,6 @@ class Step3_MetadataEmbed(StepProcessor):
         return result
 
     def execute(self, context: ProcessingContext) -> StepResult:
-        from mutagen.id3 import (
-            ID3, ID3NoHeaderError,
-            TIT1, TIT2, TIT3, TALB, TPE1, COMM, TCOP, TPUB, TSRC,
-            TDAT, TYER, TORY, TRDA, TOFN, TCON, WOAS, WXXX, TEXT,
-            TXXX, IPLS,
-        )
-
         records: List[Dict] = load_records(context)
         record_map = {r["accession_number"]: r for r in records}
 
@@ -158,6 +176,8 @@ class Step3_MetadataEmbed(StepProcessor):
         tagged: List[Path] = []
         no_record: List[str] = []           # MP3s with no CSV row
         failed: List[Tuple[str, str]] = []  # (accession number, reason)
+        removed_counts: Counter = Counter()  # source tag -> files it was removed from
+        files_cleaned = 0
 
         for src_mp3 in sorted(context.paths.input_mp3_dir.glob("*.mp3")):
             an = src_mp3.stem  # filename without .mp3 = accession number
@@ -170,52 +190,12 @@ class Step3_MetadataEmbed(StepProcessor):
             dst_mp3 = working_dir / src_mp3.name
             try:
                 shutil.copy2(src_mp3, dst_mp3)
-                try:
-                    tags = ID3(str(dst_mp3))
-                except ID3NoHeaderError:
-                    tags = ID3()
-
-                desc = record["description"]
-                date_orig = record["date_original"]
-                desc_date = f"{desc} {date_orig}".strip()
-
-                tags.update_to_v23()
-
-                tags["TIT2"] = _text(TIT2, record["title"])
-                tags["TIT1"] = _text(TIT1, _STATIC_GROUPING)
-                tags["TIT3"] = _text(TIT3, desc_date)
-                tags["TALB"] = _text(TALB, an)
-                tags["TPE1"] = _text(TPE1, _STATIC_ARTIST)
-                # Replace every COMM frame: assigning tags["COMM"] would leave
-                # the source file's own comment (e.g. COMM::eng) beside ours
-                tags.delall("COMM")
-                tags.add(COMM(encoding=_enc("Comment", desc_date), lang="eng",
-                              desc="Comment", text=desc_date))
-                tags["TCOP"] = _text(TCOP, record["restrictions"])
-                tags["TPUB"] = _text(TPUB, record["copyright"])
-                tags["TSRC"] = _text(TSRC, _STATIC_TSRC)
-                if record["date_ddmm"]:  # partial dates (e.g. "1961") have no DDMM
-                    tags["TDAT"] = _text(TDAT, record["date_ddmm"])
-                tags["TYER"] = _text(TYER, record["date_year"])
-                tags["TORY"] = _text(TORY, record["date_year"])
-                tags["TRDA"] = _text(TRDA, record["date_iso"])
-                tags["TOFN"] = _text(TOFN, f"{an}.mp3")
-                tags["TCON"] = _text(TCON, _STATIC_GENRE)
-                tags["WOAS"] = WOAS(url=_STATIC_SOURCE_URL)
-                tags["WXXX"] = WXXX(encoding=0, desc="", url=_STATIC_CATALOG_URL)
-                tags["TEXT"] = _text(TEXT, _TOOL_VERSION)
-                tags["TXXX:ISBJ"] = _text(TXXX, desc_date, desc="ISBJ")
-                tags["TXXX:IPRD"] = _text(TXXX, an, desc="IPRD")
-                tags["TXXX:TLOC"] = _text(TXXX, record["place"], desc="TLOC")
-                tags["TXXX:ICRD"] = _text(TXXX, date_orig, desc="ICRD")
-
-                # IPLS: Involved People List (ID3v2.3 only) — Speakers field.
-                # Pairs are (involvement, person); no role, so involvement is blank.
-                if record["speakers"]:
-                    tags["IPLS"] = IPLS(encoding=_enc(record["speakers"]),
-                                        people=[["", record["speakers"]]])
-
-                tags.save(str(dst_mp3), v2_version=3)
+                removed = self._write_tags(dst_mp3, record, an)
+                removed_counts.update(removed)
+                if removed:
+                    files_cleaned += 1
+                    self.logger.info(f"{an}: removed {len(removed)} source tag(s): "
+                                     + ", ".join(removed))
 
                 # Read back from disk to confirm the write took
                 problem = self._readback(dst_mp3, record)
@@ -240,6 +220,9 @@ class Step3_MetadataEmbed(StepProcessor):
         if csv_only or no_record:
             self.logger.warning("MP3 count does not match CSV row count — "
                                 "see reports/step3_tag_report.txt")
+        if files_cleaned:
+            self.logger.info(f"Removed source tags HAM doesn't write from {files_cleaned} "
+                             "file(s) — see reports/step3_tag_report.txt")
 
         # Spot-check a sample with an external tool
         sample_size = self.get_step_config(context, "spot_check_count", 3)
@@ -248,7 +231,7 @@ class Step3_MetadataEmbed(StepProcessor):
             failed.append((an, f"spot-check: {reason}"))
 
         self._write_report(context, tagged, record_map, csv_only, no_record,
-                           failed, spot_lines)
+                           failed, spot_lines, removed_counts, files_cleaned)
 
         context.set_data("tagged_mp3s", tagged)
         msg = (f"Tagged {len(tagged)} of {len(record_map)} CSV rows; "
@@ -258,7 +241,8 @@ class Step3_MetadataEmbed(StepProcessor):
                                      f"— see reports/step3_tag_report.txt ({msg})")
         return StepResult(True, msg,
                           data={"tagged": len(tagged), "skipped": len(no_record),
-                                "csv_only": len(csv_only)},
+                                "csv_only": len(csv_only),
+                                "files_cleaned": files_cleaned},
                           files_processed=tagged)
 
     def validate_outputs(self, context: ProcessingContext) -> ValidationResult:
@@ -269,6 +253,87 @@ class Step3_MetadataEmbed(StepProcessor):
         return result
 
     # ── private ───────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _write_tags(mp3: Path, record: Dict, an: str) -> List[str]:
+        """Replace every tag in `mp3` (a working copy) with HAM's frames only.
+
+        The source MP3s carry tags from earlier tools that would otherwise
+        pass through beside HAM's (issue #8): Adobe XMP metadata in a
+        PRIV frame, ATW-prototype TXXX frames, ffmpeg's TSSE, ID3v1 tags.
+        These can contradict the CSV-derived values, so the copy's ID3v1
+        and ID3v2 tags are deleted and HAM writes a tag from scratch.
+        The originals in input/mp3/ are never touched.
+
+        Returns the source tags removed that HAM doesn't write itself,
+        e.g. ["PRIV:XMP", "TXXX:Location", "ID3v1"].
+        """
+        from mutagen.id3 import (
+            ID3, ID3NoHeaderError, delete as delete_id3,
+            TIT1, TIT2, TIT3, TALB, TPE1, COMM, TCOP, TPUB, TSRC,
+            TDAT, TYER, TORY, TRDA, TOFN, TCON, WOAS, WXXX, TEXT,
+            TXXX, IPLS,
+        )
+
+        try:
+            old_frames = dict(ID3(str(mp3), translate=False).items())
+        except ID3NoHeaderError:
+            old_frames = {}
+        has_v1 = Step3_MetadataEmbed._has_id3v1(mp3)
+        delete_id3(str(mp3))  # removes both the ID3v2 and the ID3v1 tag
+
+        tags = ID3()
+        desc = record["description"]
+        date_orig = record["date_original"]
+        desc_date = f"{desc} {date_orig}".strip()
+
+        tags["TIT2"] = _text(TIT2, record["title"])
+        tags["TIT1"] = _text(TIT1, _STATIC_GROUPING)
+        tags["TIT3"] = _text(TIT3, desc_date)
+        tags["TALB"] = _text(TALB, an)
+        tags["TPE1"] = _text(TPE1, _STATIC_ARTIST)
+        tags.add(COMM(encoding=_enc("Comment", desc_date), lang="eng",
+                      desc="Comment", text=desc_date))
+        tags["TCOP"] = _text(TCOP, record["restrictions"])
+        tags["TPUB"] = _text(TPUB, record["copyright"])
+        tags["TSRC"] = _text(TSRC, _STATIC_TSRC)
+        if record["date_ddmm"]:  # partial dates (e.g. "1961") have no DDMM
+            tags["TDAT"] = _text(TDAT, record["date_ddmm"])
+        tags["TYER"] = _text(TYER, record["date_year"])
+        tags["TORY"] = _text(TORY, record["date_year"])
+        tags["TRDA"] = _text(TRDA, record["date_iso"])
+        tags["TOFN"] = _text(TOFN, f"{an}.mp3")
+        tags["TCON"] = _text(TCON, _STATIC_GENRE)
+        tags["WOAS"] = WOAS(url=_STATIC_SOURCE_URL)
+        tags["WXXX"] = WXXX(encoding=0, desc="", url=_STATIC_CATALOG_URL)
+        tags["TEXT"] = _text(TEXT, _TOOL_VERSION)
+        tags["TXXX:ISBJ"] = _text(TXXX, desc_date, desc="ISBJ")
+        tags["TXXX:IPRD"] = _text(TXXX, an, desc="IPRD")
+        tags["TXXX:TLOC"] = _text(TXXX, record["place"], desc="TLOC")
+        tags["TXXX:ICRD"] = _text(TXXX, date_orig, desc="ICRD")
+
+        # IPLS: Involved People List (ID3v2.3 only) — Speakers field.
+        # Pairs are (involvement, person); no role, so involvement is blank.
+        if record["speakers"]:
+            tags["IPLS"] = IPLS(encoding=_enc(record["speakers"]),
+                                people=[["", record["speakers"]]])
+
+        tags.save(str(mp3), v2_version=3, v1=0)
+
+        removed = sorted({_frame_label(k, f) for k, f in old_frames.items() if k not in tags})
+        if has_v1:
+            removed.append("ID3v1")
+        return removed
+
+    @staticmethod
+    def _has_id3v1(mp3: Path) -> bool:
+        """True if the file ends in a 128-byte ID3v1 tag ("TAG" marker)."""
+        with open(mp3, "rb") as fh:
+            fh.seek(0, 2)
+            if fh.tell() < 128:
+                return False
+            fh.seek(-128, 2)
+            return fh.read(3) == b"TAG"
 
     @staticmethod
     def _readback(mp3: Path, record: Dict) -> Optional[str]:
@@ -326,7 +391,7 @@ class Step3_MetadataEmbed(StepProcessor):
         return lines, errors
 
     def _write_report(self, context, tagged, record_map, csv_only, no_record,
-                      failed, spot_lines):
+                      failed, spot_lines, removed_counts, files_cleaned):
         report_path = context.paths.reports_dir / "step3_tag_report.txt"
         try:
             report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -341,6 +406,14 @@ class Step3_MetadataEmbed(StepProcessor):
                 fh.write(f"MP3s with no CSV row: {len(no_record)}\n\n")
                 fh.write("Spot-check (external tool):\n")
                 fh.writelines(line + "\n" for line in spot_lines or ["  (no files tagged)"])
+                fh.write(f"\nSource tags removed (HAM writes a fresh tag; "
+                         f"{files_cleaned} file(s) had tags HAM doesn't write):\n")
+                if removed_counts:
+                    fh.writelines(f"  {tag:<24} {n} file(s)\n"
+                                  for tag, n in sorted(removed_counts.items(),
+                                                       key=lambda kv: (-kv[1], kv[0])))
+                else:
+                    fh.write("  (none)\n")
                 if failed:
                     fh.write("\nFailed:\n")
                     fh.writelines(f"  {an}: {reason}\n" for an, reason in failed)

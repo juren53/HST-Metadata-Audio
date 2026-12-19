@@ -11,6 +11,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## HAM [0.3.12] - 2026-12-19 1336 CST
+
+### Fixed
+- **Tags from earlier tools left in the output MP3s** (issue #8) — Step 3
+  replaced only the frames HAM writes itself, so everything else in a
+  source MP3 passed through to `output/tmp/` and `output/processed/`
+  beside HAM's tags. A scan of 293 sample source MP3s found:
+  - Adobe Audition XMP metadata (`PRIV:XMP`) in 222 files, with its own
+    title, artist and genre that can differ from HAM's
+  - ID3v1 tags in 58 files
+  - old `COMM`, `TDRC` and `TRCK` frames in a few files
+  - in files the ATW prototype had already processed: `TXXX` frames
+    (e.g. a `TXXX:Location` that contradicts the description), `TSSE`
+    and an old `APIC`
+
+  Step 3 now deletes both the ID3v2 and the ID3v1 tag from each working
+  copy and writes a fresh ID3v2.3 tag with HAM's frames only. The
+  removed tags are logged per file and listed with file counts in
+  `reports/step3_tag_report.txt`; the step result gains a
+  `files_cleaned` count. The originals in `input/mp3/` are not changed.
+
+### Changed
+- Step 3's frame writing moved into `Step3_MetadataEmbed._write_tags()`,
+  so it can be tested without running the whole step.
+
+---
+
 ## HAM [0.3.11] - 2026-11-25 1146 CST
 
 ### Added
