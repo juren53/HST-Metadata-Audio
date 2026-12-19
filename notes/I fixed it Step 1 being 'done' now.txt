@@ -1,0 +1,13 @@
+I fixed it: Step 1 being 'done' now survives reloading the batch. I haven't committed.
+
+Cause: when a step succeeded, HAM marked it done only in memory. It never wrote that to the batch's project_config.yaml, and reloading the batch rereads that file, so the "done" mark was lost. The CLI (hstl_audio.py run) had the same gap.
+
+Fixes:
+- steps/base_step.py: after a step succeeds, HAM now saves the batch's config file right away. Both the GUI and the CLI run steps through this code, so this fixes both. If the save fails, it logs a warning instead of failing silently.
+- gui/main_window.py: a successful step now also updates the batch registry. That's where the Batches list gets its progress count, which had the same problem.
+
+Testing: I ran a dummy step against a temporary config file and reloaded it from disk, and Step 1 still showed as done. I didn't test it in the GUI with your real batch.
+
+You'll need to run Step 1 once more on this batch. The earlier "done" was never saved, so there's nothing to reload.
+
+One gap remains: the CLI still doesn't update the batch registry, so a batch run from the CLI can show the wrong progress count in the GUI's Batches list. The steps themselves are remembered correctly.

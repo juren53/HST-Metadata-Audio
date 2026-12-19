@@ -1,0 +1,58 @@
+Reconciling HAM CSV and MP3 inputs in Step 1
+
+The numbers in the panel are right, but it never shows the 1,194. HAM counts unique Accession Numbers, not rows. Your CSV has 1,194 rows, and 100 Accession Numbers appear twice (SR59-295, SR60-18, SR60-54, …), so there are 1,094 unique ones. I checked it against HAM-exe-test-2, which uses SoundExport2026-09-22.csv:
+
+┌────────────────────────────────────────┬───────┐
+│                                                 │ Count   │
+├────────────────────────────────────────┼───────┤
+│ CSV rows                                        │   1,194 │
+├────────────────────────────────────────┼───────┤
+│ − rows that repeat an Accession Number          │   −100  │
+├────────────────────────────────────────┼───────┤
+│ Unique Accession Numbers                        │   1,094 │
+├────────────────────────────────────────┼───────┤
+│ MP3 files                                       │   291   │
+├────────────────────────────────────────┼───────┤
+│ Matched (Accession Number has an MP3)           │   58    │
+├────────────────────────────────────────┼───────┤
+│ No MP3 (1,094 − 58)                             │   1,036 │
+├────────────────────────────────────────┼───────┤
+│ No CSV row (291 − 58)                           │   233   │
+└────────────────────────────────────────┴───────┘
+
+So "Matched 58 of 1094" means 58 of the 1,094 unique Accession Numbers have an MP3. The MP3 side adds up because each MP3 file name occurs only once.
+
+Counting unique numbers is the right basis, since each recording gets one MP3 and one set of tags. The duplicate rows I checked earlier were identical copies, so they don't change any tags. Four of the 58 matched recordings have a duplicate row, which is why those 58 recordings come from 62 rows.
+
+What's missing is the row count, so the 1,194 → 1,094 step is invisible. I'd add the row count to the CSV line, and add a "Duplicates" line when there are any:
+
+CSV:          SoundExport2026-09-22.csv (412 KB)
+              1,194 rows · 1,094 unique Accession Numbers
+Duplicates:   100 Accession Numbers listed twice
+...
+Matched:      58 of 1,094
+
+Step 1's log and step1_report.txt would also list the duplicate Accession Numbers. HAM would not reject them, because they're identical copies.
+
+Want me to make that change?
+
+✻ Brewed for 25s · done 9:12 PM
+
+❯ what does  Matched (Accession Number has an MP3)  │ 58    │ mean
+13 skills available
+
+  Ran 2 shell commands
+
+"Matched" counts the recordings that appear in both places: there's a row in the CSV, and an MP3 file named with that row's Accession Number.
+
+For example, the CSV has a row with Accession Number SR59-16, and the MP3 folder has a file called SR59-16.mp3. That's a match. HAM can tag that file because it knows which row its title, date and description come from.
+
+In this batch:
+
+- 58 matched: those 58 MP3s get tagged in Steps 3–5. SR59-16, SR59-184, SR59-185, SR59-200 and SR59-201 are some of them.
+- 1,036 have no MP3: the CSV lists them, but there's no file with that name. They're just skipped.
+- 233 have no CSV row: these MP3s have names HAM can't find in the CSV, so they don't get tagged. Most of them use different file names than the CSV's Accession Numbers:
+  - 187 start with 33-HST-, such as 33-HST-SR60-195-1.mp3 and 33-HST-SR60-710_01.mp3. That looks like the National Archives' naming with a part number added.
+  - Others are multi-part files, such as SR59-98-1.mp3 / SR59-98-2.mp3 and SR2018-1-1-1.mp3, or combined ones like SR60-105-106-107.mp3.
+
+The match is exact on the file name, so a name like 33-HST-SR60-195-1.mp3 never matches the CSV's SR60-195, even though it's probably that recording. If you want, HAM could also match those names to their Accession Number. Then all the parts of a multi-part recording would get that row's tags, and the "No CSV row" count would drop a lot. Whether multi-part files should share one row's tags is your call.
