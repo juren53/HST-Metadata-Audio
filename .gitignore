@@ -16,3 +16,9 @@ venv/
 build/
 dist/
 *.spec.bak
+
+# Scratch files
+tmp/
+
+# Stray copies of album art
+assets/TrumanLibraryAlbumArt_ArialYellow (copy).png
